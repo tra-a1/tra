@@ -1,0 +1,1166 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { Session, User } from '@supabase/supabase-js';
+import type {
+  Channel,
+  CommentItem,
+  NotificationItem,
+  Playlist,
+  ReactionType,
+  ThemeMode,
+  UserProfile,
+  VideoItem,
+  WatchHistoryEntry,
+  YouTubeSubscription,
+} from '../types';
+import { GOOGLE_YOUTUBE_SCOPES, getAuthRedirectUrl, supabase } from '../lib/supabase';
+import { SEED_CHANNELS, SEED_COMMENTS, SEED_VIDEOS } from '../lib/seed';
+import {
+  fetchUserYouTubeLikedVideos,
+  fetchUserYouTubeSubscriptions,
+  getYouTubeApiKey,
+  saveYouTubeApiKey,
+} from '../lib/youtube';
+
+const THEME_KEY = 'tratube.theme';
+const GUEST_HISTORY_KEY = 'tratube.guest_history.v1';
+
+interface ToastMessage {
+  id: number;
+  text: string;
+}
+
+interface AppContextValue {
+  // Theme
+  theme: ThemeMode;
+  resolvedTheme: 'light' | 'dark';
+  setTheme: (mode: ThemeMode) => void;
+  toggleTheme: () => void;
+
+  // Connectivity & loading
+  loadingCatalog: boolean;
+  supabaseOnline: boolean;
+  catalogError: string | null;
+  reloadCatalog: () => Promise<void>;
+
+  // Catalog
+  channels: Channel[];
+  videos: VideoItem[]; // standard non-short videos
+  shorts: VideoItem[]; // short videos
+  allVideos: VideoItem[];
+  getChannel: (id: string) => Channel | undefined;
+  getChannelByHandle: (handle: string) => Channel | undefined;
+  getVideo: (id: string) => VideoItem | undefined;
+  registerExternalVideos: (items: VideoItem[]) => void;
+
+  // Auth & profile
+  user: User | null;
+  session: Session | null;
+  profile: UserProfile | null;
+  authLoading: boolean;
+  signInWithEmail: (email: string, password: string) => Promise<{ error: string | null }>;
+  signUpWithEmail: (email: string, password: string, displayName: string) => Promise<{ error: string | null }>;
+  signInWithGoogleYouTube: () => Promise<{ error: string | null }>;
+  signOut: () => Promise<void>;
+
+  // User interactions
+  reactions: Record<string, 'like' | 'dislike'>;
+  subscriptions: Set<string>;
+  playlists: Playlist[];
+  history: WatchHistoryEntry[];
+  notifications: NotificationItem[];
+  unreadNotificationCount: number;
+  toggleReaction: (videoId: string, type: 'like' | 'dislike') => Promise<void>;
+  toggleSubscribe: (channelId: string) => Promise<void>;
+  recordWatchProgress: (videoId: string, progressSec: number, durationSec: number) => Promise<void>;
+  incrementView: (videoId: string) => void;
+  removeHistoryItem: (videoId: string) => Promise<void>;
+  clearHistory: () => Promise<void>;
+  createPlaylist: (name: string, description?: string, visibility?: 'public' | 'unlisted' | 'private') => Promise<Playlist | null>;
+  deletePlaylist: (playlistId: string) => Promise<void>;
+  toggleVideoInPlaylist: (playlistId: string, videoId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
+
+  // Comments
+  fetchComments: (videoId: string) => Promise<{ comments: CommentItem[]; likedIds: Set<string> }>;
+  postComment: (videoId: string, body: string, parentId?: string | null) => Promise<CommentItem | null>;
+  deleteComment: (commentId: string) => Promise<boolean>;
+  toggleCommentLike: (commentId: string, currentlyLiked: boolean) => Promise<boolean>;
+
+  // Video upload / import / delete
+  publishVideo: (input: {
+    title: string;
+    description: string;
+    category: string;
+    tags: string[];
+    isShort: boolean;
+    thumbnailUrl: string;
+    videoUrlHd: string;
+    videoUrlSd?: string | null;
+    videoUrlWebm?: string | null;
+    youtubeVideoId?: string | null;
+    durationSec: number;
+    visibility: 'public' | 'unlisted' | 'private';
+  }) => Promise<{ video: VideoItem | null; error: string | null }>;
+  deleteVideo: (videoId: string) => Promise<{ error: string | null }>;
+  uploadMediaFile: (bucket: 'videos' | 'thumbnails', file: File) => Promise<{ url: string | null; error: string | null }>;
+
+  // YouTube API & OAuth sync
+  youtubeApiKey: string;
+  setYouTubeApiKeyValue: (key: string) => void;
+  providerToken: string | null;
+  ytSubscriptions: YouTubeSubscription[];
+  ytLikedVideos: VideoItem[];
+  ytSyncError: string | null;
+  ytSyncing: boolean;
+  syncYouTubeAccount: () => Promise<void>;
+
+  // Modals & toast
+  authModalOpen: boolean;
+  authModalReason: string | null;
+  openAuthModal: (reason?: string) => void;
+  closeAuthModal: () => void;
+  saveModalVideoId: string | null;
+  openSaveModal: (videoId: string) => void;
+  closeSaveModal: () => void;
+  shareModalTarget: { videoId: string; title: string; currentTime?: number } | null;
+  openShareModal: (target: { videoId: string; title: string; currentTime?: number }) => void;
+  closeShareModal: () => void;
+  showToast: (text: string) => void;
+  getVideoReaction: (videoId: string) => ReactionType;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function loadGuestHistory(): WatchHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(GUEST_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveGuestHistory(entries: WatchHistoryEntry[]) {
+  try {
+    localStorage.setItem(GUEST_HISTORY_KEY, JSON.stringify(entries.slice(0, 60)));
+  } catch {
+    // ignore
+  }
+}
+
+function hydrateVideos(videos: VideoItem[], channels: Channel[]): VideoItem[] {
+  const chMap = new Map(channels.map((c) => [c.id, c]));
+  return videos.map((v) => ({ ...v, channel: v.channel || chMap.get(v.channel_id) }));
+}
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [theme, setThemeState] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY) as ThemeMode | null;
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+    } catch {
+      // ignore
+    }
+    return 'light';
+  });
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+
+  const [channels, setChannels] = useState<Channel[]>(SEED_CHANNELS);
+  const [rawVideos, setRawVideos] = useState<VideoItem[]>(SEED_VIDEOS);
+  const [externalVideos, setExternalVideos] = useState<Record<string, VideoItem>>({});
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [supabaseOnline, setSupabaseOnline] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const [reactions, setReactions] = useState<Record<string, 'like' | 'dislike'>>({});
+  const [subscriptions, setSubscriptions] = useState<Set<string>>(new Set());
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [history, setHistory] = useState<WatchHistoryEntry[]>(() => loadGuestHistory());
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  const [youtubeApiKey, setYoutubeApiKey] = useState<string>(() => getYouTubeApiKey());
+  const [ytSubscriptions, setYtSubscriptions] = useState<YouTubeSubscription[]>([]);
+  const [ytLikedVideos, setYtLikedVideos] = useState<VideoItem[]>([]);
+  const [ytSyncError, setYtSyncError] = useState<string | null>(null);
+  const [ytSyncing, setYtSyncing] = useState(false);
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalReason, setAuthModalReason] = useState<string | null>(null);
+  const [saveModalVideoId, setSaveModalVideoId] = useState<string | null>(null);
+  const [shareModalTarget, setShareModalTarget] = useState<{
+    videoId: string;
+    title: string;
+    currentTime?: number;
+  } | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastSeq = useRef(0);
+  const viewedThisSession = useRef<Set<string>>(new Set());
+  const lastProgressPush = useRef<Record<string, number>>({});
+
+  const showToast = useCallback((text: string) => {
+    const id = ++toastSeq.current;
+    setToasts((prev) => [...prev.slice(-2), { id, text }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  // Theme application
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = theme === 'dark' || (theme === 'system' && mq.matches);
+      document.documentElement.classList.toggle('dark', dark);
+      setResolvedTheme(dark ? 'dark' : 'light');
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [theme]);
+
+  const setTheme = useCallback((mode: ThemeMode) => {
+    setThemeState(mode);
+    try {
+      localStorage.setItem(THEME_KEY, mode);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+  }, [resolvedTheme, setTheme]);
+
+  // Catalog fetch from Supabase (graceful fallback to seed on unreachable network)
+  const reloadCatalog = useCallback(async () => {
+    setLoadingCatalog(true);
+    setCatalogError(null);
+    try {
+      const [chRes, vidRes] = await Promise.all([
+        supabase.from('channels').select('*').order('subscriber_base_count', { ascending: false }),
+        supabase
+          .from('videos')
+          .select('*')
+          .in('visibility', ['public', 'unlisted'])
+          .order('published_at', { ascending: false }),
+      ]);
+      if (chRes.error) throw chRes.error;
+      if (vidRes.error) throw vidRes.error;
+
+      if (chRes.data && chRes.data.length > 0) setChannels(chRes.data as Channel[]);
+      if (vidRes.data && vidRes.data.length > 0) setRawVideos(vidRes.data as VideoItem[]);
+      setSupabaseOnline(true);
+    } catch {
+      setSupabaseOnline(false);
+      setCatalogError(null); // keep UX clean while displaying bundled catalog
+      setChannels((prev) => (prev.length ? prev : SEED_CHANNELS));
+      setRawVideos((prev) => (prev.length ? prev : SEED_VIDEOS));
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reloadCatalog();
+  }, [reloadCatalog]);
+
+  // Load signed-in user's data from Supabase
+  const loadUserData = useCallback(async (u: User) => {
+    try {
+      const [profRes, reactRes, subRes, plRes, histRes, notifRes] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', u.id).maybeSingle(),
+        supabase.from('video_reactions').select('video_id, reaction').eq('user_id', u.id),
+        supabase.from('subscriptions').select('channel_id').eq('user_id', u.id),
+        supabase
+          .from('playlists')
+          .select('*, playlist_items(video_id, position)')
+          .eq('user_id', u.id)
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('watch_history')
+          .select('video_id, progress_sec, duration_sec, watched_at')
+          .eq('user_id', u.id)
+          .order('watched_at', { ascending: false })
+          .limit(60),
+        supabase
+          .from('notifications')
+          .select('*')
+          .eq('user_id', u.id)
+          .order('created_at', { ascending: false })
+          .limit(30),
+      ]);
+
+      const meta = u.user_metadata || {};
+      const appMeta = u.app_metadata || {};
+      if (profRes.data) {
+        setProfile({
+          ...(profRes.data as UserProfile),
+          email: u.email,
+          provider: appMeta.provider,
+        });
+      } else {
+        setProfile({
+          id: u.id,
+          email: u.email,
+          handle: `@${(meta.full_name || meta.name || u.email?.split('@')[0] || 'user').replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`,
+          display_name: meta.full_name || meta.name || u.email?.split('@')[0] || 'TraTube User',
+          avatar_url: meta.avatar_url || meta.picture || null,
+          bio: '',
+          youtube_connected: appMeta.provider === 'google',
+          provider: appMeta.provider,
+        });
+      }
+
+      if (reactRes.data) {
+        const map: Record<string, 'like' | 'dislike'> = {};
+        for (const r of reactRes.data) map[r.video_id] = r.reaction;
+        setReactions(map);
+      }
+      if (subRes.data) {
+        setSubscriptions(new Set(subRes.data.map((s) => s.channel_id)));
+      }
+      if (plRes.data) {
+        setPlaylists(
+          plRes.data.map((p: Record<string, unknown>) => ({
+            id: p.id as string,
+            user_id: p.user_id as string,
+            name: p.name as string,
+            description: (p.description as string) || '',
+            slug: (p.slug as string | null) ?? null,
+            visibility: p.visibility as 'public' | 'unlisted' | 'private',
+            created_at: p.created_at as string,
+            video_ids: Array.isArray(p.playlist_items)
+              ? (p.playlist_items as { video_id: string; position: number }[])
+                  .sort((a, b) => (a.position || 0) - (b.position || 0))
+                  .map((it) => it.video_id)
+              : [],
+          }))
+        );
+      }
+      if (histRes.data) {
+        setHistory(
+          histRes.data.map((h) => ({
+            video_id: h.video_id,
+            progress_sec: Number(h.progress_sec || 0),
+            duration_sec: Number(h.duration_sec || 0),
+            watched_at: h.watched_at,
+          }))
+        );
+      }
+      if (notifRes.data) {
+        setNotifications(notifRes.data as NotificationItem[]);
+      }
+    } catch {
+      // keep existing UI state if unreachable
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        setSession(data.session);
+        setUser(data.session?.user ?? null);
+        if (data.session?.user) void loadUserData(data.session.user);
+      })
+      .catch(() => {
+        // offline sandbox
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setUser(nextSession?.user ?? null);
+      if (nextSession?.user) {
+        void loadUserData(nextSession.user);
+        void reloadCatalog();
+      } else {
+        setProfile(null);
+        setReactions({});
+        setSubscriptions(new Set());
+        setPlaylists([]);
+        setNotifications([]);
+        setYtSubscriptions([]);
+        setYtLikedVideos([]);
+        setHistory(loadGuestHistory());
+      }
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [loadUserData, reloadCatalog]);
+
+  const allVideos = useMemo(() => {
+    const base = hydrateVideos(rawVideos, channels);
+    const extras = Object.values(externalVideos).filter(
+      (ext) => !base.some((b) => b.id === ext.id)
+    );
+    return [...base, ...extras];
+  }, [rawVideos, channels, externalVideos]);
+
+  const videos = useMemo(() => allVideos.filter((v) => !v.is_short && v.source !== 'youtube'), [allVideos]);
+  const shorts = useMemo(() => allVideos.filter((v) => v.is_short), [allVideos]);
+
+  const getChannel = useCallback(
+    (id: string) => channels.find((c) => c.id === id) || Object.values(externalVideos).find((v) => v.channel_id === id)?.channel,
+    [channels, externalVideos]
+  );
+
+  const getChannelByHandle = useCallback(
+    (handle: string) => {
+      const normalized = decodeURIComponent(handle).toLowerCase();
+      const withAt = normalized.startsWith('@') ? normalized : `@${normalized}`;
+      return channels.find((c) => c.handle.toLowerCase() === withAt || c.id.toLowerCase() === normalized);
+    },
+    [channels]
+  );
+
+  const getVideo = useCallback(
+    (id: string) => allVideos.find((v) => v.id === id),
+    [allVideos]
+  );
+
+  const registerExternalVideos = useCallback((items: VideoItem[]) => {
+    setExternalVideos((prev) => {
+      const next = { ...prev };
+      for (const item of items) next[item.id] = item;
+      return next;
+    });
+  }, []);
+
+  const openAuthModal = useCallback((reason?: string) => {
+    setAuthModalReason(reason || null);
+    setAuthModalOpen(true);
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false);
+    setAuthModalReason(null);
+  }, []);
+
+  // Auth actions
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) return { error: error.message };
+      showToast('Signed in to TraTube');
+      closeAuthModal();
+      return { error: null };
+    } catch {
+      return { error: 'Network error reaching TraTube authentication server. Check your connection.' };
+    }
+  }, [closeAuthModal, showToast]);
+
+  const signUpWithEmail = useCallback(async (email: string, password: string, displayName: string) => {
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: { full_name: displayName.trim() || email.split('@')[0] },
+          emailRedirectTo: getAuthRedirectUrl(),
+        },
+      });
+      if (error) return { error: error.message };
+      if (!data.session) {
+        return { error: 'Account created! Please check your email inbox to confirm your account.' };
+      }
+      showToast('Welcome to TraTube!');
+      closeAuthModal();
+      return { error: null };
+    } catch {
+      return { error: 'Network error reaching TraTube authentication server. Check your connection.' };
+    }
+  }, [closeAuthModal, showToast]);
+
+  const signInWithGoogleYouTube = useCallback(async () => {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: getAuthRedirectUrl(),
+          scopes: GOOGLE_YOUTUBE_SCOPES,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
+          },
+        },
+      });
+      if (error) return { error: error.message };
+      return { error: null };
+    } catch {
+      return { error: 'Could not start Google / YouTube sign-in. Configure Google OAuth in Supabase Auth settings.' };
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await supabase.auth.signOut();
+      showToast('Signed out');
+    } catch {
+      showToast('Signed out locally');
+    }
+  }, [showToast]);
+
+  const getVideoReaction = useCallback(
+    (videoId: string): ReactionType => reactions[videoId] ?? null,
+    [reactions]
+  );
+
+  // Reactions (Like / Dislike)
+  const toggleReaction = useCallback(
+    async (videoId: string, type: 'like' | 'dislike') => {
+      if (!user) {
+        openAuthModal(`Sign in to ${type} videos and save them to your account.`);
+        return;
+      }
+      const prev = reactions[videoId] ?? null;
+      const next: ReactionType = prev === type ? null : type;
+
+      setReactions((curr) => {
+        const copy = { ...curr };
+        if (next) copy[videoId] = next;
+        else delete copy[videoId];
+        return copy;
+      });
+      // Optimistically adjust counts for instant feedback
+      setRawVideos((curr) =>
+        curr.map((v) => {
+          if (v.id !== videoId) return v;
+          let likes = v.like_base_count;
+          let dislikes = v.dislike_base_count;
+          if (prev === 'like') likes = Math.max(0, likes - 1);
+          if (prev === 'dislike') dislikes = Math.max(0, dislikes - 1);
+          if (next === 'like') likes += 1;
+          if (next === 'dislike') dislikes += 1;
+          return { ...v, like_base_count: likes, dislike_base_count: dislikes };
+        })
+      );
+
+      try {
+        if (videoId.startsWith('yt-')) {
+          showToast(next === 'like' ? 'Added to session likes' : 'Updated reaction');
+          return;
+        }
+        if (next) {
+          const { error } = await supabase
+            .from('video_reactions')
+            .upsert({ user_id: user.id, video_id: videoId, reaction: next });
+          if (error) throw error;
+          showToast(next === 'like' ? 'Added to Liked videos' : 'Dislike recorded');
+        } else {
+          const { error } = await supabase
+            .from('video_reactions')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('video_id', videoId);
+          if (error) throw error;
+        }
+      } catch {
+        showToast('Could not save reaction right now');
+      }
+    },
+    [user, reactions, openAuthModal, showToast]
+  );
+
+  // Subscribe toggle
+  const toggleSubscribe = useCallback(
+    async (channelId: string) => {
+      if (!user) {
+        openAuthModal('Sign in to subscribe to channels and get updates.');
+        return;
+      }
+      const isSub = subscriptions.has(channelId);
+      setSubscriptions((curr) => {
+        const next = new Set(curr);
+        if (isSub) next.delete(channelId);
+        else next.add(channelId);
+        return next;
+      });
+      setChannels((curr) =>
+        curr.map((c) =>
+          c.id === channelId
+            ? { ...c, subscriber_base_count: Math.max(0, c.subscriber_base_count + (isSub ? -1 : 1)) }
+            : c
+        )
+      );
+      try {
+        if (channelId.startsWith('yt-')) {
+          showToast(isSub ? 'Unsubscribed locally' : 'Subscribed locally');
+          return;
+        }
+        if (isSub) {
+          const { error } = await supabase
+            .from('subscriptions')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('channel_id', channelId);
+          if (error) throw error;
+          showToast('Subscription removed');
+        } else {
+          const { error } = await supabase
+            .from('subscriptions')
+            .insert({ user_id: user.id, channel_id: channelId, notify_all: true });
+          if (error) throw error;
+          showToast('Subscription added');
+        }
+      } catch {
+        showToast('Could not update subscription right now');
+      }
+    },
+    [user, subscriptions, openAuthModal, showToast]
+  );
+
+  // Watch progress & history
+  const recordWatchProgress = useCallback(
+    async (videoId: string, progressSec: number, durationSec: number) => {
+      const now = new Date().toISOString();
+      const safeProgress = Math.max(0, Math.round(progressSec * 10) / 10);
+      const safeDuration = Math.max(0, Math.round(durationSec));
+      const entry: WatchHistoryEntry = {
+        video_id: videoId,
+        progress_sec: safeProgress,
+        duration_sec: safeDuration,
+        watched_at: now,
+      };
+      setHistory((prev) => {
+        const filtered = prev.filter((e) => e.video_id !== videoId);
+        const next = [entry, ...filtered].slice(0, 60);
+        if (!user) saveGuestHistory(next);
+        return next;
+      });
+
+      if (!user || videoId.startsWith('yt-')) return;
+      const last = lastProgressPush.current[videoId] || 0;
+      if (Date.now() - last < 4000 && safeProgress < safeDuration - 1) return;
+      lastProgressPush.current[videoId] = Date.now();
+      try {
+        await supabase.from('watch_history').upsert({
+          user_id: user.id,
+          video_id: videoId,
+          progress_sec: safeProgress,
+          duration_sec: safeDuration,
+          watched_at: now,
+        });
+      } catch {
+        // ignore transient network errors
+      }
+    },
+    [user]
+  );
+
+  const incrementView = useCallback((videoId: string) => {
+    if (viewedThisSession.current.has(videoId) || videoId.startsWith('yt-')) return;
+    viewedThisSession.current.add(videoId);
+    setRawVideos((prev) =>
+      prev.map((v) => (v.id === videoId ? { ...v, view_base_count: v.view_base_count + 1 } : v))
+    );
+    supabase.rpc('increment_video_view', { p_video_id: videoId }).then(() => {}, () => {});
+  }, []);
+
+  const removeHistoryItem = useCallback(
+    async (videoId: string) => {
+      setHistory((prev) => {
+        const next = prev.filter((e) => e.video_id !== videoId);
+        if (!user) saveGuestHistory(next);
+        return next;
+      });
+      if (user && !videoId.startsWith('yt-')) {
+        await supabase.from('watch_history').delete().eq('user_id', user.id).eq('video_id', videoId);
+      }
+      showToast('Removed from watch history');
+    },
+    [user, showToast]
+  );
+
+  const clearHistory = useCallback(async () => {
+    setHistory([]);
+    if (!user) {
+      saveGuestHistory([]);
+    } else {
+      await supabase.from('watch_history').delete().eq('user_id', user.id);
+    }
+    showToast('Watch history cleared');
+  }, [user, showToast]);
+
+  // Playlists
+  const createPlaylist = useCallback(
+    async (name: string, description = '', visibility: 'public' | 'unlisted' | 'private' = 'private') => {
+      if (!user) {
+        openAuthModal('Sign in to create and save playlists.');
+        return null;
+      }
+      const cleanName = name.trim();
+      if (!cleanName) return null;
+      try {
+        const { data, error } = await supabase
+          .from('playlists')
+          .insert({ user_id: user.id, name: cleanName, description, visibility })
+          .select()
+          .single();
+        if (error) throw error;
+        const created: Playlist = { ...(data as Omit<Playlist, 'video_ids'>), video_ids: [] };
+        setPlaylists((prev) => [...prev, created]);
+        showToast(`Created "${cleanName}"`);
+        return created;
+      } catch {
+        showToast('Could not create playlist right now');
+        return null;
+      }
+    },
+    [user, openAuthModal, showToast]
+  );
+
+  const deletePlaylist = useCallback(
+    async (playlistId: string) => {
+      if (!user) return;
+      setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+      await supabase.from('playlists').delete().eq('id', playlistId).eq('user_id', user.id);
+      showToast('Playlist deleted');
+    },
+    [user, showToast]
+  );
+
+  const toggleVideoInPlaylist = useCallback(
+    async (playlistId: string, videoId: string) => {
+      if (!user) {
+        openAuthModal('Sign in to save videos to playlists.');
+        return;
+      }
+      const target = playlists.find((p) => p.id === playlistId);
+      if (!target) return;
+      const exists = target.video_ids.includes(videoId);
+      setPlaylists((prev) =>
+        prev.map((p) =>
+          p.id === playlistId
+            ? {
+                ...p,
+                video_ids: exists ? p.video_ids.filter((id) => id !== videoId) : [...p.video_ids, videoId],
+              }
+            : p
+        )
+      );
+      try {
+        if (exists) {
+          await supabase
+            .from('playlist_items')
+            .delete()
+            .eq('playlist_id', playlistId)
+            .eq('video_id', videoId);
+          showToast(`Removed from ${target.name}`);
+        } else {
+          await supabase.from('playlist_items').insert({
+            playlist_id: playlistId,
+            video_id: videoId,
+            position: target.video_ids.length,
+          });
+          showToast(`Saved to ${target.name}`);
+        }
+      } catch {
+        showToast('Could not update playlist right now');
+      }
+    },
+    [user, playlists, openAuthModal, showToast]
+  );
+
+  // Notifications
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    if (user) {
+      await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id);
+    }
+  }, [user]);
+
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      if (user) {
+        await supabase.from('notifications').update({ is_read: true }).eq('id', id).eq('user_id', user.id);
+      }
+    },
+    [user]
+  );
+
+  const unreadNotificationCount = useMemo(
+    () => notifications.filter((n) => !n.is_read).length,
+    [notifications]
+  );
+
+  // Comments
+  const fetchComments = useCallback(
+    async (videoId: string): Promise<{ comments: CommentItem[]; likedIds: Set<string> }> => {
+      try {
+        if (videoId.startsWith('yt-')) {
+          return { comments: [], likedIds: new Set() };
+        }
+        const { data, error } = await supabase
+          .from('comments')
+          .select('*')
+          .eq('video_id', videoId)
+          .order('is_pinned', { ascending: false })
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        let likedIds = new Set<string>();
+        if (user && data && data.length > 0) {
+          const ids = data.map((c) => c.id);
+          const { data: likes } = await supabase
+            .from('comment_likes')
+            .select('comment_id')
+            .eq('user_id', user.id)
+            .in('comment_id', ids);
+          if (likes) likedIds = new Set(likes.map((l) => l.comment_id));
+        }
+        return { comments: (data || []) as CommentItem[], likedIds };
+      } catch {
+        const fallback = SEED_COMMENTS.filter((c) => c.video_id === videoId);
+        return { comments: fallback, likedIds: new Set() };
+      }
+    },
+    [user]
+  );
+
+  const postComment = useCallback(
+    async (videoId: string, body: string, parentId: string | null = null) => {
+      if (!user) {
+        openAuthModal('Sign in to post comments and join the discussion.');
+        return null;
+      }
+      const clean = body.trim();
+      if (!clean) return null;
+      const authorName = profile?.display_name || user.email?.split('@')[0] || 'TraTube User';
+      const authorHandle = profile?.handle || '@user';
+      try {
+        const { data, error } = await supabase
+          .from('comments')
+          .insert({
+            video_id: videoId,
+            user_id: user.id,
+            parent_id: parentId,
+            author_name: authorName,
+            author_handle: authorHandle,
+            author_avatar: profile?.avatar_url || null,
+            author_color: '#0f0f0f',
+            body: clean,
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        showToast('Comment posted');
+        return data as CommentItem;
+      } catch {
+        showToast('Could not post comment. Check your connection.');
+        return null;
+      }
+    },
+    [user, profile, openAuthModal, showToast]
+  );
+
+  const deleteComment = useCallback(
+    async (commentId: string) => {
+      if (!user) return false;
+      try {
+        const { error } = await supabase.from('comments').delete().eq('id', commentId).eq('user_id', user.id);
+        if (error) throw error;
+        showToast('Comment deleted');
+        return true;
+      } catch {
+        showToast('Could not delete comment');
+        return false;
+      }
+    },
+    [user, showToast]
+  );
+
+  const toggleCommentLike = useCallback(
+    async (commentId: string, currentlyLiked: boolean) => {
+      if (!user) {
+        openAuthModal('Sign in to like comments.');
+        return currentlyLiked;
+      }
+      try {
+        if (currentlyLiked) {
+          await supabase.from('comment_likes').delete().eq('user_id', user.id).eq('comment_id', commentId);
+          return false;
+        }
+        await supabase.from('comment_likes').insert({ user_id: user.id, comment_id: commentId });
+        return true;
+      } catch {
+        return currentlyLiked;
+      }
+    },
+    [user, openAuthModal]
+  );
+
+  // Storage uploads
+  const uploadMediaFile = useCallback(
+    async (bucket: 'videos' | 'thumbnails', file: File) => {
+      if (!user) return { url: null, error: 'Please sign in to upload media.' };
+      const ext = file.name.split('.').pop()?.toLowerCase() || (bucket === 'videos' ? 'mp4' : 'jpg');
+      const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      try {
+        const { error } = await supabase.storage.from(bucket).upload(path, file, {
+          cacheControl: '31536000',
+          upsert: false,
+        });
+        if (error) return { url: null, error: error.message };
+        const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+        return { url: data.publicUrl, error: null };
+      } catch {
+        return { url: null, error: 'Upload failed. Check your connection and file size.' };
+      }
+    },
+    [user]
+  );
+
+  // Publish video (MP4 upload or YouTube URL import)
+  const publishVideo = useCallback(
+    async (input: {
+      title: string;
+      description: string;
+      category: string;
+      tags: string[];
+      isShort: boolean;
+      thumbnailUrl: string;
+      videoUrlHd: string;
+      videoUrlSd?: string | null;
+      videoUrlWebm?: string | null;
+      youtubeVideoId?: string | null;
+      durationSec: number;
+      visibility: 'public' | 'unlisted' | 'private';
+    }) => {
+      if (!user) return { video: null, error: 'Sign in first to upload or import videos.' };
+      const myChannelId = `ch-${user.id.replace(/-/g, '').slice(0, 12)}`;
+      const videoId = input.youtubeVideoId
+        ? `yt-imp-${input.youtubeVideoId}-${Date.now().toString(36)}`
+        : `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+      try {
+        // Ensure user channel exists
+        const existingCh = channels.find((c) => c.id === myChannelId);
+        if (!existingCh) {
+          const chName = profile?.display_name || user.email?.split('@')[0] || 'Creator';
+          const chHandle = profile?.handle || `@creator_${user.id.slice(0, 4)}`;
+          await supabase.from('channels').upsert({
+            id: myChannelId,
+            owner_id: user.id,
+            handle: chHandle,
+            name: chName,
+            avatar_url: profile?.avatar_url || null,
+            avatar_color: '#0f0f0f',
+            description: 'Creator channel on TraTube.',
+            verified: false,
+            subscriber_base_count: 0,
+            location: '',
+          });
+        }
+
+        const { data, error } = await supabase
+          .from('videos')
+          .insert({
+            id: videoId,
+            channel_id: myChannelId,
+            owner_id: user.id,
+            title: input.title.trim(),
+            description: input.description.trim(),
+            category: input.category,
+            tags: input.tags,
+            is_short: input.isShort,
+            thumbnail_url: input.thumbnailUrl,
+            video_url_hd: input.videoUrlHd,
+            video_url_sd: input.videoUrlSd || null,
+            video_url_webm: input.videoUrlWebm || null,
+            youtube_video_id: input.youtubeVideoId || null,
+            duration_sec: Math.max(0, Math.round(input.durationSec || 0)),
+            visibility: input.visibility,
+          })
+          .select()
+          .single();
+
+        if (error) return { video: null, error: error.message };
+        await reloadCatalog();
+        showToast('Video published to TraTube');
+        return { video: data as VideoItem, error: null };
+      } catch {
+        return { video: null, error: 'Failed to save video to Supabase.' };
+      }
+    },
+    [user, channels, profile, reloadCatalog, showToast]
+  );
+
+  const deleteVideo = useCallback(
+    async (videoId: string) => {
+      if (!user) return { error: 'Sign in required' };
+      try {
+        const { error } = await supabase.from('videos').delete().eq('id', videoId).eq('owner_id', user.id);
+        if (error) return { error: error.message };
+        setRawVideos((prev) => prev.filter((v) => v.id !== videoId));
+        showToast('Video deleted');
+        return { error: null };
+      } catch {
+        return { error: 'Failed to delete video.' };
+      }
+    },
+    [user, showToast]
+  );
+
+  // YouTube API & OAuth Sync
+  const setYouTubeApiKeyValue = useCallback((key: string) => {
+    saveYouTubeApiKey(key);
+    setYoutubeApiKey(key.trim());
+    showToast(key.trim() ? 'YouTube API key saved' : 'YouTube API key cleared');
+  }, [showToast]);
+
+  const providerToken = session?.provider_token ?? null;
+
+  const syncYouTubeAccount = useCallback(async () => {
+    if (!providerToken) {
+      setYtSyncError('Sign in with Google / YouTube first to sync your YouTube subscriptions and liked videos.');
+      return;
+    }
+    setYtSyncing(true);
+    setYtSyncError(null);
+    try {
+      const [subs, liked] = await Promise.all([
+        fetchUserYouTubeSubscriptions(providerToken),
+        fetchUserYouTubeLikedVideos(providerToken),
+      ]);
+      setYtSubscriptions(subs);
+      setYtLikedVideos(liked);
+      registerExternalVideos(liked);
+      showToast(`Synced ${subs.length} subscriptions & ${liked.length} liked videos from YouTube`);
+    } catch (err) {
+      setYtSyncError(err instanceof Error ? err.message : 'Failed to sync YouTube data.');
+    } finally {
+      setYtSyncing(false);
+    }
+  }, [providerToken, registerExternalVideos, showToast]);
+
+  const openSaveModal = useCallback(
+    (videoId: string) => {
+      if (!user) {
+        openAuthModal('Sign in to save videos to Watch later or your playlists.');
+        return;
+      }
+      setSaveModalVideoId(videoId);
+    },
+    [user, openAuthModal]
+  );
+
+  const closeSaveModal = useCallback(() => setSaveModalVideoId(null), []);
+  const openShareModal = useCallback(
+    (target: { videoId: string; title: string; currentTime?: number }) => setShareModalTarget(target),
+    []
+  );
+  const closeShareModal = useCallback(() => setShareModalTarget(null), []);
+
+  const value: AppContextValue = {
+    theme,
+    resolvedTheme,
+    setTheme,
+    toggleTheme,
+    loadingCatalog,
+    supabaseOnline,
+    catalogError,
+    reloadCatalog,
+    channels,
+    videos,
+    shorts,
+    allVideos,
+    getChannel,
+    getChannelByHandle,
+    getVideo,
+    registerExternalVideos,
+    user,
+    session,
+    profile,
+    authLoading,
+    signInWithEmail,
+    signUpWithEmail,
+    signInWithGoogleYouTube,
+    signOut,
+    reactions,
+    subscriptions,
+    playlists,
+    history,
+    notifications,
+    unreadNotificationCount,
+    toggleReaction,
+    toggleSubscribe,
+    recordWatchProgress,
+    incrementView,
+    removeHistoryItem,
+    clearHistory,
+    createPlaylist,
+    deletePlaylist,
+    toggleVideoInPlaylist,
+    markAllNotificationsRead,
+    markNotificationRead,
+    fetchComments,
+    postComment,
+    deleteComment,
+    toggleCommentLike,
+    publishVideo,
+    deleteVideo,
+    uploadMediaFile,
+    youtubeApiKey,
+    setYouTubeApiKeyValue,
+    providerToken,
+    ytSubscriptions,
+    ytLikedVideos,
+    ytSyncError,
+    ytSyncing,
+    syncYouTubeAccount,
+    authModalOpen,
+    authModalReason,
+    openAuthModal,
+    closeAuthModal,
+    saveModalVideoId,
+    openSaveModal,
+    closeSaveModal,
+    shareModalTarget,
+    openShareModal,
+    closeShareModal,
+    showToast,
+    getVideoReaction,
+  };
+
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      {/* Floating sleek toast stack */}
+      <div
+        className="fixed bottom-20 md:bottom-6 left-4 md:left-6 z-[100] flex flex-col gap-2 pointer-events-none"
+        aria-live="polite"
+      >
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="pointer-events-auto rounded-lg bg-[#0F0F0F] text-white dark:bg-white dark:text-[#0F0F0F] px-4 py-2.5 text-sm font-medium shadow-xl border border-black/10 dark:border-white/10"
+          >
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </AppContext.Provider>
+  );
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}
