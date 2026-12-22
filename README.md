@@ -51,3 +51,10 @@ Bundled demo video clips are Creative Commons / public domain footage (Blender S
 ## Deployment on Vercel
 
 `vercel.json` is pre-configured with SPA rewrites for all routes and byte-range + immutable cache headers for `/media/*`.
+
+## GitHub Actions (CI & Release)
+
+- **`.github/workflows/ci.yml`** (`TraTube CI`) — Runs automatically on pushes to `main` / `arena/**`, pull requests to `main`, and manual dispatch. Installs dependencies (`npm ci`), runs `npm run typecheck`, builds `dist/` (`npm run build`), validates `manifest.webmanifest` and required PWA/media assets, smoke-tests routes & HTTP `206` range streaming via `vite preview`, and uploads `tratube-dist` as a downloadable artifact.
+- **`.github/workflows/release.yml`** (`Release Package`) — Runs on `v*` tag pushes or manual dispatch to produce a downloadable `tratube-web-<ref>.zip` package with SHA-256 checksum and automatically publish it to GitHub Releases for version tags.
+
+Optional GitHub repository variables/secrets: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_YOUTUBE_API_KEY`.
