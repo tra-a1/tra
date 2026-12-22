@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 44" fill="none">
+  <rect x="2" y="5" width="46" height="34" rx="11" fill="#FFFFFF"/>
+  <path d="M36 5H37C43.075 5 48 9.925 48 16V17L36 5Z" fill="#E5E5E5"/>
+  <path d="M20.5 15.6C20.5 14.37 21.84 13.6 22.9 14.22L33.5 20.42C34.56 21.04 34.56 22.56 33.5 23.18L22.9 29.38C21.84 30 20.5 29.23 20.5 28V15.6Z" fill="#0F0F0F"/>
+  <text x="58" y="30" font-family="Plus Jakarta Sans, Inter, system-ui, -apple-system, sans-serif" font-size="25" font-weight="800" letter-spacing="-0.04em" fill="#FFFFFF">TraTube</text>
+</svg>

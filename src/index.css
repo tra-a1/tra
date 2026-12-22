@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elevated: #f8f8f8;
+  --bg-chip: #f2f2f2;
+  --bg-chip-hover: #e5e5e5;
+  --bg-hover: rgba(15, 15, 15, 0.06);
+  --border: #e5e5e5;
+  --text: #0f0f0f;
+  --text-secondary: #606060;
+  --accent: #0f0f0f;
+  --accent-fg: #ffffff;
+  --accent-hover: #272727;
+  --chip-active-bg: #0f0f0f;
+  --chip-active-fg: #ffffff;
+  --skeleton-a: #ececec;
+  --skeleton-b: #f5f5f5;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0f0f0f;
+  --bg-elevated: #1a1a1a;
+  --bg-chip: #272727;
+  --bg-chip-hover: #3f3f3f;
+  --bg-hover: rgba(255, 255, 255, 0.1);
+  --border: #2e2e2e;
+  --text: #f1f1f1;
+  --text-secondary: #aaaaaa;
+  --accent: #f1f1f1;
+  --accent-fg: #0f0f0f;
+  --accent-hover: #d9d9d9;
+  --chip-active-bg: #f1f1f1;
+  --chip-active-fg: #0f0f0f;
+  --skeleton-a: #222222;
+  --skeleton-b: #2c2c2c;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+}
+
+/* Custom sleek scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.35) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(128, 128, 128, 0.35);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(128, 128, 128, 0.55);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Shimmer skeletons */
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--skeleton-a) 25%, var(--skeleton-b) 50%, var(--skeleton-a) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* Prevent iOS auto-zoom on form controls */
+@media (max-width: 767px) {
+  input, textarea, select {
+    font-size: 16px;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Range input styling for player volume/progress */
+input[type="range"].player-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].player-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+}
+input[type="range"].player-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  margin-top: -4.5px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+input[type="range"].player-range::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+}
+input[type="range"].player-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}

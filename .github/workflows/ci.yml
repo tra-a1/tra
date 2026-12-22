@@ -1,0 +1,121 @@
+name: TraTube CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Typecheck, Build & Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build production bundle
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL || '' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || '' }}
+          VITE_YOUTUBE_API_KEY: ${{ secrets.VITE_YOUTUBE_API_KEY || '' }}
+        run: npm run build
+
+      - name: Validate PWA manifest, icons & media in dist
+        run: |
+          set -euo pipefail
+          node -e "
+            const fs = require('fs');
+            const manifest = JSON.parse(fs.readFileSync('dist/manifest.webmanifest', 'utf8'));
+            if (!manifest.name || !manifest.start_url || !Array.isArray(manifest.icons) || manifest.icons.length < 2) {
+              throw new Error('Invalid manifest.webmanifest');
+            }
+            const html = fs.readFileSync('dist/index.html', 'utf8');
+            if (!html.includes('/manifest.webmanifest')) {
+              throw new Error('dist/index.html is missing manifest link');
+            }
+            console.log('Manifest OK:', manifest.name, 'icons:', manifest.icons.length);
+          "
+          for file in \
+            dist/index.html \
+            dist/manifest.webmanifest \
+            dist/sw.js \
+            dist/favicon.svg \
+            dist/favicon.png \
+            dist/apple-touch-icon.png \
+            dist/icon-192.png \
+            dist/icon-512.png \
+            dist/tratube-logo-light.svg \
+            dist/tratube-logo-dark.svg \
+            dist/media/video/01.mp4 \
+            dist/media/video/01-360p.mp4 \
+            dist/media/video/01.webm \
+            dist/media/shorts/s01.mp4 \
+            dist/media/thumbs/01.jpg; do
+            test -s "$file" || { echo "Missing or empty asset: $file"; exit 1; }
+          done
+          echo "All required dist assets verified."
+
+      - name: Smoke test production preview server
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/vite-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap "kill $PREVIEW_PID 2>/dev/null || true; wait $PREVIEW_PID 2>/dev/null || true" EXIT
+
+          READY=0
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:4173/ >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 0.25
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Preview server failed to start:"
+            cat /tmp/vite-preview.log
+            exit 1
+          fi
+
+          for route in "/" "/downloads" "/shorts" "/watch/v-sintel-trailer" "/settings" "/manifest.webmanifest" "/sw.js" "/icon-192.png" "/icon-512.png"; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:4173${route}")
+            echo "GET $route -> HTTP $code"
+            test "$code" -eq 200
+          done
+
+          range_code=$(curl -s -r 0-1023 -o /dev/null -w "%{http_code}" "http://127.0.0.1:4173/media/video/01.mp4")
+          echo "RANGE /media/video/01.mp4 -> HTTP $range_code"
+          test "$range_code" -eq 206
+
+      - name: Upload production build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tratube-dist
+          path: dist
+          retention-days: 14
+          if-no-files-found: error
