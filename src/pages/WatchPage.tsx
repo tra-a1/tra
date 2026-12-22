@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   BellRing,
   Bookmark,
+  Download,
   ExternalLink,
   Share2,
   ThumbsDown,
@@ -43,6 +44,7 @@ export const WatchPage: React.FC = () => {
     toggleReaction,
     openSaveModal,
     openShareModal,
+    openDownloadModal,
     history,
     recordWatchProgress,
     incrementView,
@@ -348,6 +350,15 @@ export const WatchPage: React.FC = () => {
                 >
                   <Bookmark className="w-[17px] h-[17px]" />
                   <span>Save</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openDownloadModal(video)}
+                  className="h-9 px-4 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] hover:opacity-90 text-sm font-semibold inline-flex items-center gap-2 shrink-0"
+                >
+                  <Download className="w-[17px] h-[17px]" />
+                  <span>Download</span>
                 </button>
 
                 {video.youtube_video_id && (

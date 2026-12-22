@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Clock, ListPlus, MoreVertical, Share2 } from 'lucide-react';
+import { BadgeCheck, Clock, Download, ListPlus, MoreVertical, Share2 } from 'lucide-react';
 import type { VideoItem } from '../types';
 import { formatDuration, formatRelativeDate, formatViews, initialsOf } from '../lib/format';
 import { useApp } from '../context/AppContext';
@@ -12,7 +12,7 @@ interface VideoCardProps {
 }
 
 export const VideoCard: React.FC<VideoCardProps> = ({ video, progressPercent, layout = 'grid' }) => {
-  const { openSaveModal, openShareModal } = useApp();
+  const { openSaveModal, openShareModal, openDownloadModal } = useApp();
   const [hovering, setHovering] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const hoverTimer = useRef<number | null>(null);
@@ -134,6 +134,16 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, progressPercent, la
               className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-[var(--bg-hover)] text-left"
             >
               <Share2 className="w-4 h-4" /> Share
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openDownloadModal(video);
+              }}
+              className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-[var(--bg-hover)] text-left"
+            >
+              <Download className="w-4 h-4" /> Download
             </button>
           </div>
         )}
@@ -264,6 +274,16 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, progressPercent, la
               className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[var(--bg-hover)] text-left"
             >
               <Share2 className="w-4 h-4" /> Share video
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openDownloadModal(video);
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-[var(--bg-hover)] text-left"
+            >
+              <Download className="w-4 h-4" /> Download video
             </button>
           </div>
         )}

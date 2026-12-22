@@ -4,12 +4,14 @@ import {
   ArrowLeft,
   Bell,
   CheckCheck,
+  Download,
   LogOut,
   Menu,
   Moon,
   Plus,
   Search,
   Settings,
+  Smartphone,
   Sun,
   Upload,
   User,
@@ -41,6 +43,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
     markAllNotificationsRead,
     markNotificationRead,
     youtubeApiKey,
+    isAppInstalled,
+    triggerInstallApp,
   } = useApp();
 
   const [query, setQuery] = useState(searchParams.get('search_query') || searchParams.get('q') || '');
@@ -262,6 +266,19 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
               <Search className="w-5 h-5" />
             </button>
 
+            {!isAppInstalled && (
+              <button
+                type="button"
+                onClick={() => void triggerInstallApp()}
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-[var(--border)] hover:bg-[var(--bg-chip)] text-sm font-semibold transition-colors"
+                aria-label="Install TraTube App"
+                title="Install TraTube App"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span className="hidden xl:inline">Install App</span>
+              </button>
+            )}
+
             <Link
               to="/upload"
               className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] text-sm font-semibold transition-colors"
@@ -426,6 +443,14 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
                       >
                         <User className="w-4 h-4" />
                         Your Library
+                      </Link>
+                      <Link
+                        to="/downloads"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-3 px-4 py-2 hover:bg-[var(--bg-hover)]"
+                      >
+                        <Download className="w-4 h-4" />
+                        Downloads
                       </Link>
                       <Link
                         to="/settings"

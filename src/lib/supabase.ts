@@ -18,6 +18,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 export const GOOGLE_YOUTUBE_SCOPES =
   'openid email profile https://www.googleapis.com/auth/youtube.readonly';
 
+export const GOOGLE_BASIC_SCOPES = 'openid email profile';
+
 export function getAuthRedirectUrl() {
   return `${window.location.origin}/settings`;
 }

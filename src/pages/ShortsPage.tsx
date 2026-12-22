@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   ChevronDown,
   ChevronUp,
+  Download,
   MessageSquare,
   Pause,
   Play,
@@ -29,6 +30,7 @@ export const ShortsPage: React.FC = () => {
     getVideoReaction,
     toggleReaction,
     openShareModal,
+    openDownloadModal,
     incrementView,
   } = useApp();
 
@@ -280,6 +282,18 @@ export const ShortsPage: React.FC = () => {
                       <Share2 className="w-5 h-5" />
                     </span>
                     <span className="text-[11px] font-semibold drop-shadow">Share</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openDownloadModal(short)}
+                    className="flex flex-col items-center gap-1"
+                    aria-label="Download Short"
+                  >
+                    <span className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-sm flex items-center justify-center">
+                      <Download className="w-5 h-5" />
+                    </span>
+                    <span className="text-[11px] font-semibold drop-shadow">Download</span>
                   </button>
                 </div>
 

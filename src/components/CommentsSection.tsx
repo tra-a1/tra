@@ -15,7 +15,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   isYouTube = false,
   mobileCollapsible = false,
 }) => {
-  const { user, profile, fetchComments, postComment, deleteComment, toggleCommentLike, openAuthModal } = useApp();
+  const { user, profile, fetchComments, postComment, deleteComment, toggleCommentLike } = useApp();
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -94,10 +94,6 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
 
   const handleLike = async (comment: CommentItem) => {
     const currently = likedIds.has(comment.id);
-    if (!user) {
-      openAuthModal('Sign in to like comments.');
-      return;
-    }
     const nextLiked = await toggleCommentLike(comment.id, currently);
     setLikedIds((prev) => {
       const copy = new Set(prev);
@@ -195,25 +191,19 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
             {profile?.avatar_url ? (
               <img src={profile.avatar_url} alt="" className="w-full h-full object-cover" />
             ) : (
-              initialsOf(profile?.display_name || user?.email || 'G')
+              initialsOf(profile?.display_name || user?.email || 'Y')
             )}
           </div>
           <div className="flex-1 min-w-0">
             <input
               type="text"
               value={draft}
-              onFocus={() => {
-                if (!user) {
-                  openAuthModal('Sign in to post a comment.');
-                  return;
-                }
-                setComposerOpen(true);
-              }}
+              onFocus={() => setComposerOpen(true)}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={user ? 'Add a comment...' : 'Sign in to add a comment...'}
+              placeholder="Add a comment..."
               className="w-full bg-transparent border-b border-[var(--border)] focus:border-[#0F0F0F] dark:focus:border-white outline-none py-1.5 text-[14px] placeholder:text-[var(--text-secondary)]"
             />
-            {composerOpen && user && (
+            {composerOpen && (
               <div className="flex items-center justify-end gap-2 mt-2.5">
                 <button
                   type="button"
@@ -259,7 +249,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
             {topLevel.map((comment) => {
               const replies = repliesByParent.get(comment.id) || [];
               const liked = likedIds.has(comment.id);
-              const isMine = user && comment.user_id === user.id;
+              const isMine = (user && comment.user_id === user.id) || comment.id.startsWith('local-c-');
               return (
                 <div key={comment.id} className="flex gap-3 items-start">
                   <div
@@ -302,13 +292,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (!user) {
-                            openAuthModal('Sign in to reply to comments.');
-                            return;
-                          }
-                          setReplyingTo(replyingTo === comment.id ? null : comment.id);
-                        }}
+                        onClick={() => setReplyingTo(replyingTo === comment.id ? null : comment.id)}
                         className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text)] px-2 py-1 rounded-full hover:bg-[var(--bg-hover)]"
                       >
                         Reply
@@ -375,7 +359,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
                                 </span>
                               </div>
                               <p className="text-[13px] mt-0.5 break-words">{r.body}</p>
-                              {user && r.user_id === user.id && (
+                              {((user && r.user_id === user.id) || r.id.startsWith('local-c-')) && (
                                 <button
                                   type="button"
                                   onClick={() => void handleDelete(r.id)}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, UserCheck, PlaySquare } from 'lucide-react';
+import { BadgeCheck, PlaySquare } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatViews, initialsOf } from '../lib/format';
 import { VideoCard } from '../components/VideoCard';
@@ -12,7 +12,8 @@ export const SubscriptionsPage: React.FC = () => {
     videos,
     subscriptions,
     toggleSubscribe,
-    openAuthModal,
+    signInWithYouTube,
+    showToast,
     ytSubscriptions,
   } = useApp();
 
@@ -22,35 +23,35 @@ export const SubscriptionsPage: React.FC = () => {
 
   const subChannels = channels.filter((c) => subscriptions.has(c.id));
 
-  if (!user) {
-    return (
-      <div className="max-w-xl mx-auto px-6 py-24 text-center space-y-4">
-        <UserCheck className="w-14 h-14 mx-auto text-[var(--text-secondary)]" />
-        <h1 className="text-2xl font-bold">Don&apos;t miss new videos</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Sign in with your TraTube account or Google / YouTube to see updates from your favorite channels.
-        </p>
-        <button
-          type="button"
-          onClick={() => openAuthModal('Sign in to view your Subscriptions feed.')}
-          className="px-6 h-10 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
-        >
-          Sign in
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-5 pb-24 md:pb-12 space-y-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Subscriptions</h1>
-        <Link
-          to="/settings"
-          className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text)] inline-flex items-center gap-1"
-        >
-          <PlaySquare className="w-4 h-4" /> Sync YouTube
-        </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Subscriptions</h1>
+          {!user && (
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Saved locally on this device — or Login with YouTube to sync your real YouTube subscriptions.
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await signInWithYouTube();
+              if (res.error) showToast(`${res.error} Open Settings for OAuth setup.`);
+            }}
+            className="h-9 px-4 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <PlaySquare className="w-4 h-4" /> Login with YouTube
+          </button>
+          <Link
+            to="/settings"
+            className="h-9 px-3.5 rounded-full bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] text-xs font-semibold inline-flex items-center"
+          >
+            Setup
+          </Link>
+        </div>
       </div>
 
       {subChannels.length > 0 && (
@@ -84,7 +85,7 @@ export const SubscriptionsPage: React.FC = () => {
           <div className="rounded-2xl bg-[var(--bg-chip)] p-6 text-center">
             <p className="font-bold text-base">You haven&apos;t subscribed to any TraTube channels yet</p>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
-              Subscribe to creators below to build your feed.
+              Subscribe to creators below — works immediately with no sign-in required.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -119,7 +120,7 @@ export const SubscriptionsPage: React.FC = () => {
                     onClick={() => void toggleSubscribe(ch.id)}
                     className={`h-8 px-4 rounded-full text-xs font-semibold shrink-0 ${
                       isSub
-                        ? 'bg-[var(--bg-chip)]'
+                        ? 'bg-[var(--bg-chip)] text-[var(--text)]'
                         : 'bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F]'
                     }`}
                   >
@@ -133,28 +134,23 @@ export const SubscriptionsPage: React.FC = () => {
       )}
 
       {ytSubscriptions.length > 0 && (
-        <section className="pt-6 border-t border-[var(--border)]">
-          <h2 className="text-lg font-bold flex items-center gap-2 mb-4">
-            <PlaySquare className="w-5 h-5" /> Synced from your YouTube account
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <section className="space-y-3 pt-4 border-t border-[var(--border)]">
+          <h2 className="text-lg font-bold">From your YouTube account</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {ytSubscriptions.map((sub) => (
               <a
                 key={sub.channelId}
                 href={`https://www.youtube.com/channel/${sub.channelId}`}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 p-3.5 rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-chip)] transition-colors"
+                className="flex items-center gap-3 p-3 rounded-xl border border-[var(--border)] hover:bg-[var(--bg-chip)]"
               >
                 <img
                   src={sub.thumbnail}
                   alt={sub.title}
-                  className="w-11 h-11 rounded-full object-cover shrink-0"
+                  className="w-10 h-10 rounded-full object-cover shrink-0 bg-black/10"
                 />
-                <div className="min-w-0">
-                  <p className="font-bold text-sm truncate">{sub.title}</p>
-                  <p className="text-xs text-[var(--text-secondary)] truncate">{sub.description || 'YouTube channel'}</p>
-                </div>
+                <span className="font-semibold text-sm truncate">{sub.title}</span>
               </a>
             ))}
           </div>

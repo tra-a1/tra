@@ -7,6 +7,8 @@ import { MobileNav } from './components/MobileNav';
 import { AuthModal } from './components/AuthModal';
 import { SaveModal } from './components/SaveModal';
 import { ShareModal } from './components/ShareModal';
+import { DownloadModal } from './components/DownloadModal';
+import { InstallAppModal } from './components/InstallAppModal';
 import { HomePage } from './pages/HomePage';
 import { WatchPage } from './pages/WatchPage';
 import { ShortsPage } from './pages/ShortsPage';
@@ -14,6 +16,7 @@ import { SearchPage } from './pages/SearchPage';
 import { ChannelPage } from './pages/ChannelPage';
 import { SubscriptionsPage } from './pages/SubscriptionsPage';
 import { LibraryPage } from './pages/LibraryPage';
+import { DownloadsPage } from './pages/DownloadsPage';
 import { PlaylistPage } from './pages/PlaylistPage';
 import { UploadPage } from './pages/UploadPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -21,7 +24,6 @@ import { SettingsPage } from './pages/SettingsPage';
 const AppShell: React.FC = () => {
   const location = useLocation();
   const isWatch = location.pathname.startsWith('/watch');
-  const isShorts = location.pathname.startsWith('/shorts');
 
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -54,6 +56,7 @@ const AppShell: React.FC = () => {
             <Route path="/channel/:handle" element={<ChannelPage />} />
             <Route path="/subscriptions" element={<SubscriptionsPage />} />
             <Route path="/library" element={<LibraryPage mode="library" />} />
+            <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/history" element={<LibraryPage mode="history" />} />
             <Route path="/liked" element={<LibraryPage mode="liked" />} />
             <Route path="/playlists" element={<LibraryPage mode="playlists" />} />
@@ -84,6 +87,8 @@ const AppShell: React.FC = () => {
       <AuthModal />
       <SaveModal />
       <ShareModal />
+      <DownloadModal />
+      <InstallAppModal />
     </div>
   );
 };

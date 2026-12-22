@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   Database,
+  Download,
   KeyRound,
   Loader2,
   Monitor,
   Moon,
-  RefreshCw,
-  Sun,
   PlaySquare,
+  RefreshCw,
+  Smartphone,
+  Sun,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SUPABASE_URL } from '../lib/supabase';
@@ -21,7 +24,8 @@ export const SettingsPage: React.FC = () => {
     profile,
     supabaseOnline,
     providerToken,
-    signInWithGoogleYouTube,
+    signInWithYouTube,
+    signInWithGoogle,
     openAuthModal,
     signOut,
     youtubeApiKey,
@@ -31,6 +35,9 @@ export const SettingsPage: React.FC = () => {
     ytSyncing,
     ytSyncError,
     syncYouTubeAccount,
+    downloads,
+    isAppInstalled,
+    triggerInstallApp,
   } = useApp();
 
   const [apiKeyDraft, setApiKeyDraft] = useState(youtubeApiKey);
@@ -43,9 +50,42 @@ export const SettingsPage: React.FC = () => {
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.02em]">Settings</h1>
         <p className="text-sm text-[var(--text-secondary)] mt-1">
-          Appearance, Google / YouTube login, live YouTube Data API, and Supabase backend.
+          App download, appearance, Login with YouTube, Google/Email auth, and Supabase backend.
         </p>
       </div>
+
+      {/* App & Offline Downloads */}
+      <section className="rounded-2xl border border-[var(--border)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-bold text-base flex items-center gap-2">
+              <Smartphone className="w-5 h-5" /> TraTube App &amp; Downloads
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] mt-1">
+              {isAppInstalled
+                ? 'TraTube is installed as an app on this device.'
+                : 'Install TraTube to launch it straight from your desktop or home screen — zero account needed.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {!isAppInstalled && (
+              <button
+                type="button"
+                onClick={() => void triggerInstallApp()}
+                className="px-4 h-9 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold inline-flex items-center gap-1.5"
+              >
+                <Smartphone className="w-4 h-4" /> Install App
+              </button>
+            )}
+            <Link
+              to="/downloads"
+              className="px-4 h-9 rounded-full bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] text-sm font-semibold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-4 h-4" /> Downloads ({downloads.length})
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {/* Appearance */}
       <section className="rounded-2xl border border-[var(--border)] p-5 space-y-4">
@@ -73,15 +113,15 @@ export const SettingsPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Google / YouTube Login */}
+      {/* Accounts & Login with YouTube */}
       <section className="rounded-2xl border border-[var(--border)] p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-bold text-base flex items-center gap-2">
-              <PlaySquare className="w-5 h-5" /> Google / YouTube Account Login
+              <PlaySquare className="w-5 h-5" /> Accounts &amp; Login with YouTube
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
-              Sign in with Google using read-only YouTube access to sync your subscriptions and liked videos.
+              Use TraTube immediately as a guest, or pick <strong>Login with YouTube</strong> (with read-only YouTube sync), <strong>Continue with Google</strong>, or <strong>Email / Password</strong>.
             </p>
           </div>
           {providerToken && (
@@ -96,7 +136,7 @@ export const SettingsPage: React.FC = () => {
             <div className="text-sm">
               Signed in as <strong>{profile?.display_name || user.email}</strong> ({profile?.provider || 'email'})
             </div>
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
               {providerToken ? (
                 <button
                   type="button"
@@ -112,12 +152,12 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   onClick={async () => {
                     setOauthError(null);
-                    const res = await signInWithGoogleYouTube();
+                    const res = await signInWithYouTube();
                     if (res.error) setOauthError(res.error);
                   }}
-                  className="px-4 h-9 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
+                  className="px-4 h-9 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold inline-flex items-center gap-1.5"
                 >
-                  Connect Google / YouTube
+                  <PlaySquare className="w-4 h-4" /> Login with YouTube
                 </button>
               )}
               <button
@@ -135,12 +175,23 @@ export const SettingsPage: React.FC = () => {
               type="button"
               onClick={async () => {
                 setOauthError(null);
-                const res = await signInWithGoogleYouTube();
+                const res = await signInWithYouTube();
                 if (res.error) setOauthError(res.error);
               }}
-              className="px-5 h-10 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
+              className="px-5 h-10 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold inline-flex items-center gap-2"
             >
-              Continue with Google / YouTube
+              <PlaySquare className="w-4 h-4" /> Login with YouTube
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setOauthError(null);
+                const res = await signInWithGoogle();
+                if (res.error) setOauthError(res.error);
+              }}
+              className="px-5 h-10 rounded-full border border-[var(--border)] hover:bg-[var(--bg-chip)] text-sm font-semibold"
+            >
+              Continue with Google
             </button>
             <button
               type="button"
@@ -165,7 +216,7 @@ export const SettingsPage: React.FC = () => {
         )}
 
         <div className="rounded-xl bg-[var(--bg-chip)] p-4 text-xs leading-relaxed space-y-1.5 text-[var(--text-secondary)]">
-          <p className="font-bold text-[var(--text)]">Owner setup for Google / YouTube OAuth:</p>
+          <p className="font-bold text-[var(--text)]">Owner setup for Login with YouTube &amp; Google OAuth:</p>
           <ol className="list-decimal list-inside space-y-1">
             <li>In Google Cloud Console, enable <strong>YouTube Data API v3</strong> and create an OAuth 2.0 Web Client.</li>
             <li>

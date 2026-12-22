@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, History, ListVideo, Plus, ThumbsUp, Trash2, User } from 'lucide-react';
+import { Clock, Download, History, ListVideo, Plus, Smartphone, ThumbsUp, Trash2, User } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatRelativeDate, initialsOf } from '../lib/format';
 import { VideoCard } from '../components/VideoCard';
@@ -16,6 +16,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
     profile,
     allVideos,
     history,
+    downloads,
     reactions,
     playlists,
     removeHistoryItem,
@@ -23,6 +24,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
     createPlaylist,
     openAuthModal,
     ytLikedVideos,
+    isAppInstalled,
+    triggerInstallApp,
   } = useApp();
 
   const [newPlName, setNewPlName] = useState('');
@@ -95,36 +98,28 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
   }
 
   if (mode === 'liked') {
-    if (!user) {
-      return (
-        <div className="max-w-xl mx-auto px-6 py-24 text-center space-y-4">
-          <ThumbsUp className="w-14 h-14 mx-auto text-[var(--text-secondary)]" />
-          <h1 className="text-2xl font-bold">Liked videos</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Sign in to save your liked videos across devices.
-          </p>
-          <button
-            type="button"
-            onClick={() => openAuthModal('Sign in to view your Liked videos.')}
-            className="px-6 h-10 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
-          >
-            Sign in
-          </button>
-        </div>
-      );
-    }
-
     const combined = [...likedVideos, ...ytLikedVideos.filter((y) => !likedVideos.some((l) => l.id === y.id))];
 
     return (
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 pb-24 md:pb-12">
-        <h1 className="text-2xl font-bold flex items-center gap-2.5 mb-6">
-          <ThumbsUp className="w-6 h-6" /> Liked videos
-          <span className="text-base font-normal text-[var(--text-secondary)]">({combined.length})</span>
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <h1 className="text-2xl font-bold flex items-center gap-2.5">
+            <ThumbsUp className="w-6 h-6" /> Liked videos
+            <span className="text-base font-normal text-[var(--text-secondary)]">({combined.length})</span>
+          </h1>
+          {!user && (
+            <button
+              type="button"
+              onClick={() => openAuthModal('Sign in or Login with YouTube to sync your likes across devices.')}
+              className="px-4 h-9 rounded-full bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] text-xs font-semibold"
+            >
+              Sync with account
+            </button>
+          )}
+        </div>
         {combined.length === 0 ? (
           <p className="text-sm text-[var(--text-secondary)] py-16 text-center">
-            No liked videos yet. Tap the thumbs-up button on any video to save it here.
+            No liked videos yet. Tap the thumbs-up button on any video to save it here immediately.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-8">
@@ -138,25 +133,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
   }
 
   if (mode === 'playlists') {
-    if (!user) {
-      return (
-        <div className="max-w-xl mx-auto px-6 py-24 text-center space-y-4">
-          <ListVideo className="w-14 h-14 mx-auto text-[var(--text-secondary)]" />
-          <h1 className="text-2xl font-bold">Playlists</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Sign in to organize videos into Watch later and custom playlists.
-          </p>
-          <button
-            type="button"
-            onClick={() => openAuthModal('Sign in to manage playlists.')}
-            className="px-6 h-10 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
-          >
-            Sign in
-          </button>
-        </div>
-      );
-    }
-
     return (
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 pb-24 md:pb-12">
         <div className="flex items-center justify-between gap-4 mb-6">
@@ -215,7 +191,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
                 </div>
                 <div>
                   <h3 className="font-bold text-[15px] truncate">{pl.name}</h3>
-                  <p className="text-xs text-[var(--text-secondary)] capitalize">{pl.visibility}</p>
+                  <p className="text-xs text-[var(--text-secondary)] capitalize">
+                    {pl.user_id === 'guest' ? 'Saved on this device' : pl.visibility}
+                  </p>
                 </div>
               </Link>
             );
@@ -225,7 +203,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
     );
   }
 
-  // Library ("You") hub
+  // Library ("You") hub — instant guest access
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 pb-24 md:pb-12 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -243,19 +221,71 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
             {user ? profile?.display_name || 'TraTube User' : 'Guest Viewer'}
           </h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            {user ? profile?.handle : 'Sign in to sync likes, playlists, and subscriptions.'}
+            {user
+              ? profile?.handle
+              : 'All likes, playlists, comments, and downloads work immediately on this device.'}
           </p>
-          {!user && (
-            <button
-              type="button"
-              onClick={() => openAuthModal()}
-              className="mt-3 px-5 h-9 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
-            >
-              Sign in with Google / Email
-            </button>
-          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {!user && (
+              <button
+                type="button"
+                onClick={() => openAuthModal()}
+                className="px-5 h-9 rounded-full bg-[#0F0F0F] dark:bg-white text-white dark:text-[#0F0F0F] text-sm font-semibold"
+              >
+                Login with YouTube / Google / Email
+              </button>
+            )}
+            {!isAppInstalled && (
+              <button
+                type="button"
+                onClick={() => void triggerInstallApp()}
+                className="px-4 h-9 rounded-full bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] text-sm font-semibold inline-flex items-center gap-1.5"
+              >
+                <Smartphone className="w-4 h-4" /> Install App
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Downloads preview */}
+      <section>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Download className="w-5 h-5" /> Downloads
+          </h2>
+          <Link to="/downloads" className="text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text)]">
+            View all ({downloads.length})
+          </Link>
+        </div>
+        {downloads.length === 0 ? (
+          <p className="text-sm text-[var(--text-secondary)]">
+            No downloads yet — tap Download on any video to save the MP4 or WebM file.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {downloads.slice(0, 4).map((d) => (
+              <Link
+                key={d.video_id}
+                to={`/watch/${encodeURIComponent(d.video_id)}`}
+                className="group flex flex-col gap-2"
+              >
+                <div className="aspect-video rounded-xl overflow-hidden bg-[var(--bg-chip)]">
+                  <img
+                    src={d.thumbnail_url}
+                    alt={d.title}
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                  />
+                </div>
+                <div>
+                  <p className="font-semibold text-sm line-clamp-1">{d.title}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">{d.quality}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* History preview */}
       <section>
@@ -283,33 +313,31 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ mode }) => {
       </section>
 
       {/* Playlists quick links */}
-      {user && (
-        <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-bold flex items-center gap-2">
-              <ListVideo className="w-5 h-5" /> Playlists
-            </h2>
-            <Link to="/playlists" className="text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text)]">
-              Manage
+      <section>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <ListVideo className="w-5 h-5" /> Playlists
+          </h2>
+          <Link to="/playlists" className="text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text)]">
+            Manage
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {playlists.slice(0, 6).map((pl) => (
+            <Link
+              key={pl.id}
+              to={`/playlist/${pl.id}`}
+              className="flex items-center gap-3 p-4 rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-chip)] transition-colors"
+            >
+              <Clock className="w-5 h-5 shrink-0 text-[var(--text-secondary)]" />
+              <div className="min-w-0">
+                <p className="font-bold text-sm truncate">{pl.name}</p>
+                <p className="text-xs text-[var(--text-secondary)]">{pl.video_ids.length} videos</p>
+              </div>
             </Link>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {playlists.slice(0, 6).map((pl) => (
-              <Link
-                key={pl.id}
-                to={`/playlist/${pl.id}`}
-                className="flex items-center gap-3 p-4 rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-chip)] transition-colors"
-              >
-                <Clock className="w-5 h-5 shrink-0 text-[var(--text-secondary)]" />
-                <div className="min-w-0">
-                  <p className="font-bold text-sm truncate">{pl.name}</p>
-                  <p className="text-xs text-[var(--text-secondary)]">{pl.video_ids.length} videos</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

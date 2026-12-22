@@ -83,6 +83,15 @@ export interface WatchHistoryEntry {
   watched_at: string;
 }
 
+export interface DownloadEntry {
+  video_id: string;
+  title: string;
+  quality: string;
+  file_url: string;
+  thumbnail_url: string;
+  downloaded_at: string;
+}
+
 export interface NotificationItem {
   id: string;
   title: string;

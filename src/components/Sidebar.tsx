@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   Clock,
+  Download,
   Film,
   Flame,
   Gamepad2,
@@ -10,6 +11,7 @@ import {
   ListVideo,
   Music2,
   Settings,
+  Smartphone,
   ThumbsUp,
   Tv,
   Upload,
@@ -35,6 +37,7 @@ const mainLinks = [
 
 const libraryLinks = [
   { to: '/history', label: 'History', icon: History },
+  { to: '/downloads', label: 'Downloads', icon: Download },
   { to: '/playlists', label: 'Playlists', icon: ListVideo },
   { to: '/playlist/watch-later', label: 'Watch later', icon: Clock },
   { to: '/liked', label: 'Liked videos', icon: ThumbsUp },
@@ -49,7 +52,7 @@ const exploreLinks = [
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({ expanded, mobileOpen, onCloseMobile, forceOverlay = false }) => {
-  const { channels, subscriptions, playlists } = useApp();
+  const { channels, subscriptions, playlists, isAppInstalled, triggerInstallApp } = useApp();
   const subChannels = channels.filter((c) => subscriptions.has(c.id));
   const watchLater = playlists.find((p) => p.slug === 'watch-later');
 
@@ -145,6 +148,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ expanded, mobileOpen, onCloseM
       </div>
 
       <hr className="my-3 border-[var(--border)]" />
+      {!isAppInstalled && (
+        <button
+          type="button"
+          onClick={() => {
+            if (closeOnClick) onCloseMobile();
+            void triggerInstallApp();
+          }}
+          className="flex items-center gap-5 px-3 h-10 rounded-xl text-[14px] font-semibold bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] transition-colors mb-1 w-full text-left"
+        >
+          <Smartphone className="w-5 h-5 shrink-0" />
+          <span className="truncate">Install TraTube App</span>
+        </button>
+      )}
       <NavLink
         to="/settings"
         onClick={closeOnClick ? onCloseMobile : undefined}
